@@ -51,13 +51,22 @@ Stack: Java 21, Spring Boot 3.5, Spring Security, PostgreSQL, Flyway, React 19, 
 3. Set `JWT_SECRET` to a random value of at least 32 bytes, for example the output of `openssl rand -hex 32`. The service refuses to start if it is missing or shorter than 32 bytes. Do not reuse a value that appears anywhere in this repository's history.
 
 ### Run
+Each service keeps running in the foreground, so use three terminals, each starting at the repository root.
+
+Terminal 1, SMTP catcher (UI at http://localhost:8025):
 ```bash
-mailpit                         # SMTP catcher UI: http://localhost:8025
+mailpit
+```
 
-cd auth-service                 # backend: http://localhost:8080
-./mvnw spring-boot:run          # with the variables from .env exported in your shell
+Terminal 2, backend (http://localhost:8080), with the variables from `.env` exported in this shell:
+```bash
+cd auth-service
+./mvnw spring-boot:run
+```
 
-cd frontend                     # frontend: http://localhost:5173
+Terminal 3, frontend (http://localhost:5173):
+```bash
+cd frontend
 npm install
 npm run dev
 ```
