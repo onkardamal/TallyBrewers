@@ -48,6 +48,7 @@ services:
       - WEBAUTHN_RP_ID=localhost
       - WEBAUTHN_RP_NAME=SecureBank
       - WEBAUTHN_ORIGIN=http://localhost:3000
+      - JWT_SECRET=${JWT_SECRET:?Set JWT_SECRET to at least 32 random bytes, e.g. openssl rand -hex 32}
       - JWT_ACCESS_TTL_MINUTES=15
       - JWT_REFRESH_TTL_MINUTES=15
       - SERVER_PORT=8080
