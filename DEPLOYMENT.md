@@ -56,7 +56,9 @@ Configure the following environment variables in your deployment target:
 | `DB_NAME` | Database name with SSL query. | `postgres?sslmode=require` |
 | `DB_USERNAME` | Database connection username. | `postgres.jicybacsvchsngbnlcpe` |
 | `DB_PASSWORD` | Database connection password. | Configured in `.env` |
-| `JWT_SECRET` | 256-bit hex/base64 key for JWT signing. | `32-byte-long-high-entropy-string-here` |
+| `JWT_SECRET` | **Required, no default.** HMAC-SHA256 signing key, at least 32 bytes (generate 32 random bytes, see below). The service refuses to start if it is missing, blank, or shorter than 32 bytes. | Set in the host's secret settings, e.g. `<64-hex-characters>` |
+| `JWT_ACCESS_TTL_MINUTES` | Access token lifetime in minutes. | `15` (default) |
+| `JWT_REFRESH_TTL_MINUTES` | Refresh token and `refresh_token` cookie lifetime in minutes. | `15` (default) |
 | `JWT_ISSUER` | Configured issuer claim for JWT tokens. | `securebank-auth-service` |
 | `JWT_AUDIENCE` | Configured audience claim for JWT tokens. | `securebank-app` |
 | `WEBAUTHN_RP_ID` | WebAuthn Relying Party ID (domain of frontend). | `securebank-frontend.vercel.app` |
@@ -71,6 +73,29 @@ Configure the following environment variables in your deployment target:
 
 > [!IMPORTANT]
 > **WebAuthn HTTPS Requirement**: The browser requires HTTPS to register or verify WebAuthn credentials (passkeys). The `WEBAUTHN_ORIGIN` must begin with `https://` (except for `http://localhost`) and the `WEBAUTHN_RP_ID` must match the host name of that origin exactly.
+
+### Step 3: Configure `JWT_SECRET` Safely
+`JWT_SECRET` has no default in `application.yml`. At startup, `JwtTokenProvider` rejects a missing or blank value, an unresolved `${...}` placeholder, and any key shorter than 32 bytes (UTF-8), so the backend will not start until a valid secret is set.
+
+1. Generate 32 random bytes on your own machine:
+   ```bash
+   openssl rand -hex 32
+   ```
+   PowerShell equivalent:
+   ```powershell
+   $b = [byte[]]::new(32); [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { $_.ToString('x2') })
+   ```
+   Both print 64 hex characters (32 bytes).
+2. Paste the value into the deployment host's secret/environment settings (for Railway: the service's **Variables** tab). Do not put it in a file that is committed.
+3. Never commit the secret, and never reuse a value that has appeared anywhere in this repository's history.
+4. Changing `JWT_SECRET` invalidates all outstanding access tokens. Refresh tokens are random values stored as SHA-256 hashes in the database and do not depend on this key, so clients get new access tokens on their next `/session/refresh`.
+5. `docker-compose.yml` requires it too (`${JWT_SECRET:?...}`) and stops with an error if it is unset. Export it in the shell session that runs `docker compose up`, or put it in a `.env` file next to `docker-compose.yml`. The repository root has no `.gitignore`, so if you use a root-level `.env` file, make sure it is never staged or committed. For running the backend outside Docker, `auth-service/.env` is git-ignored.
+
+Example entry for the host's variables or the git-ignored `auth-service/.env` (placeholder, not a real value):
+
+```env
+JWT_SECRET=<64-hex-characters>
+```
 
 ---
 

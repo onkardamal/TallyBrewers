@@ -65,8 +65,8 @@ The backend code is organized under `auth-service/src/main/java/com/securebank/a
 ## 4. Session & JWT Architecture
 
 SecureBank implements a stateless access/stateful refresh token pattern:
-- **Access Token**: Short-lived (15 min) JWT access token containing subject (email), name, and user ID. Sent in the `Authorization: Bearer <token>` header, verified state-free by `JwtAuthenticationFilter`, and stored **strictly in-memory** on the frontend (no `localStorage`).
-- **Refresh Token**: Long-lived (30 days) cryptographically secure random token, hashed using SHA-256 before database storage (`sessions` table). Returned as an HTTP-only, Secure, SameSite=Lax cookie (`refresh_token`). Rotating refresh tokens are issued upon every `/session/refresh` request, automatically invalidating the old token.
+- **Access Token**: Short-lived (15 min by default, set by `JWT_ACCESS_TTL_MINUTES`) JWT access token containing subject (email), name, and user ID. Sent in the `Authorization: Bearer <token>` header, verified state-free by `JwtAuthenticationFilter`, and stored **strictly in-memory** on the frontend (no `localStorage`).
+- **Refresh Token**: Short-lived (15 min by default, set by `JWT_REFRESH_TTL_MINUTES`) cryptographically secure random token, hashed using SHA-256 before database storage (`sessions` table). Returned as an HTTP-only, Secure, SameSite=None cookie (`refresh_token`) with `Max-Age` equal to the refresh lifetime. Rotating refresh tokens are issued upon every `/session/refresh` request: the old session row is deleted and a new one is created, so the old token stops working. There is no refresh-token reuse detection and no limit on concurrent sessions per user.
 
 ---
 

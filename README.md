@@ -116,6 +116,5 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) for the full list.
 
 ## 6. Known limitations
 
-- `API.md` and `SYSTEM_ARCHITECTURE.md` still describe `SameSite=Lax` and a 30-day refresh token. The code uses `SameSite=None` and a refresh lifetime set by `JWT_REFRESH_TTL_MINUTES` (default 15 minutes). [SECURITY.md](SECURITY.md) has been corrected.
 - `logging.level.com.securebank.auth` defaults to `DEBUG` in `application.yml`.
 - No external security review has been done.

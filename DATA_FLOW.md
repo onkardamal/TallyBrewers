@@ -100,10 +100,10 @@ sequenceDiagram
 
     SPA->>API: GET /me (Authorization: Bearer <expired-token>)
     API->>API: JwtAuthenticationFilter detects expired token
-    API-->>SPA: 410 Unauthorized (or 401)
+    API-->>SPA: 401 Unauthorized (or 403)
     
     Note over SPA, API: HTTP Interceptor catches 401
-    SPA->>API: POST /session/refresh (Cookie: refresh_token)
+    SPA->>API: POST /session/refresh (Cookie: refresh_token, Header: X-XSRF-TOKEN)
     API->>DB: Fetch session by refresh token hash, verify valid
     API->>API: Generate new Access Token & rotating Refresh Token
     API->>DB: Delete old session record, save new session record

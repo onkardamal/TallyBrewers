@@ -263,3 +263,7 @@ Performed extensive security audits, code refactoring, database indexing, and mi
 ## Pending Tasks
 - None. Deployment configurations are 100% complete and verified.
 
+
+## 2026-11-30 - Documentation correction (JWT, cookie, rate-limit docs)
+- **Note on the Day 4 entry**: "Replay attacks are automatically caught by database tracking, causing session revocation" overstates the behavior. On `/session/refresh` the old session row is deleted and a new one is created, so a reused (already rotated) refresh token is rejected with `401`. There is no reuse detection: replaying an old token does not revoke the newer session, and there is no concurrent session limit.
+- **Docs aligned with code**: `API.md`, `SYSTEM_ARCHITECTURE.md`, `DATA_FLOW.md`, `CURRENT_STATE.md`, and `DEPLOYMENT.md` now match `CookieHelper` (`SameSite=None`, `Max-Age` = `JWT_REFRESH_TTL_MINUTES` × 60, default 900 s), the required `JWT_SECRET` (no default, at least 32 bytes), CSRF on `/session/refresh` and `/logout`, and the rate limiter defaults (10 requests per 60 s; `/login/qr/*` not limited).
