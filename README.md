@@ -1,30 +1,12 @@
-<p align="center"><img src="./assets/readme-banner.svg" alt="SecureBank: passwordless passkey (WebAuthn) sign-in service with rotating sessions" width="100%"></p>
+<p align="center"><img src="./assets/readme-banner.svg" alt="SecureBank: passwordless authentication. Passkey (WebAuthn) sign-in service with rotating, hashed sessions" width="100%"></p>
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Java-21-22D3EE?labelColor=111A2E" alt="Java 21">
-  <img src="https://img.shields.io/badge/Spring_Boot-3.5-22D3EE?labelColor=111A2E" alt="Spring Boot 3.5">
-  <img src="https://img.shields.io/badge/React-19-8B5CF6?labelColor=111A2E" alt="React 19">
-  <a href="https://securebank-pink.vercel.app"><img src="https://img.shields.io/badge/Live_demo-securebank--pink.vercel.app-8B5CF6?labelColor=111A2E" alt="Live demo"></a>
-</p>
+<p align="center"><a href="https://securebank-pink.vercel.app"><img alt="Live demo: securebank-pink.vercel.app" src="https://img.shields.io/badge/Live%20demo-securebank--pink.vercel.app-111A2E?style=flat-square&labelColor=0B1220"></a></p>
 
 SecureBank is a passwordless sign-in service built on WebAuthn passkeys. It has a Spring Boot API (`auth-service/`) and a React client (`frontend/`).
 
-**Status:** personal engineering project. It has not been independently audited or certified, so do not treat it as a production banking product. This repository is named `TallyBrewers`; the project inside it is SecureBank. Live demo (frontend): https://securebank-pink.vercel.app
+> **Status:** personal engineering project. It has not been independently audited or certified, so do not treat it as a production banking product. This repository is named `TallyBrewers`; the project inside it is SecureBank.
 
-## Contents
-
-- [Problem](#problem)
-- [Features](#features)
-- [Architecture](#architecture)
-- [Tech stack](#tech-stack)
-- [Demo](#demo)
-- [Getting started](#getting-started)
-- [Testing](#testing)
-- [Known limitations](#known-limitations)
-- [Security](#security)
-- [Contributing](#contributing)
-- [License](#license)
-- [Contributors](#contributors)
+[Problem](#problem) · [Features](#features) · [Architecture](#architecture) · [Tech stack](#tech-stack) · [Demo](#demo) · [Getting started](#getting-started) · [Testing](#testing) · [Known limitations](#known-limitations) · [Security](#security) · [Contributing](#contributing) · [License](#license) · [Contributors](#contributors)
 
 ## Problem
 
@@ -35,6 +17,7 @@ Password sign-in is exposed to phishing, reuse and database leaks. SecureBank ex
 **Sign-in**
 - Passkey registration and sign-in with the Yubico `webauthn-server-core` library (attestation and assertion verification).
 - QR sign-in from another device (`QrLoginController`).
+- Step-up sign-in on a new device: if the account has no audit history for the browser's user agent, `/login/verify` issues no session and emails a 6-digit code instead. `/login/step-up` checks the code and then issues the session. Pending challenges are kept in memory (`StepUpChallengeStore`), expire after 10 minutes and allow 5 attempts.
 - Account recovery: email verification plus one of 10 one-time recovery codes, stored as BCrypt hashes.
 
 **Sessions**
@@ -44,7 +27,7 @@ Password sign-in is exposed to phishing, reuse and database leaks. SecureBank ex
 
 **Protection**
 - CSRF protection with Spring Security's cookie token (`XSRF-TOKEN`), which the client echoes in the `X-XSRF-TOKEN` header. The public bootstrap endpoints listed in `PUBLIC_ENDPOINTS` (`SecurityConfig`) are exempt.
-- Rate limiting: in-memory fixed window, keyed by endpoint and client IP. The default is 10 requests per 60 seconds per key, set in `SecureBankProperties` (`securebank.rate-limit`). It covers registration, email verification and resend, login (start, verify, step-up), session refresh, passkey registration and recovery. Resending the verification email is keyed by email address instead of IP. The QR sign-in endpoints (`/login/qr/*`) are not rate-limited.
+- Rate limiting: in-memory fixed window, by default 10 requests per 60 seconds per endpoint and client IP (`securebank.rate-limit`). Resending the verification email is keyed by email address instead of IP.
 
 **Operations**
 - Housekeeping: an hourly scheduled job removes expired sessions and verification tokens (`DatabaseCleanupScheduler`).
@@ -55,7 +38,7 @@ Password sign-in is exposed to phishing, reuse and database leaks. SecureBank ex
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TD
     Browser["Browser<br/>React SPA"]
     Filters["Spring Security filter chain<br/>CSRF, JwtAuthenticationFilter"]
     Controllers["Controllers<br/>Registration, PasskeyRegistration, Login,<br/>QrLogin, Recovery, Session"]
@@ -69,23 +52,26 @@ flowchart LR
     Swagger["Swagger UI"]
 
     Browser -->|"REST + cookies"| Filters
+    Browser --> Swagger
     Filters --> Controllers
     Controllers --> Limiter
     Controllers --> Services
+    Services -->|"resend check"| Limiter
     Services --> WebAuthn
     Services --> Repos
     Services --> Mail
     WebAuthn --> Repos
-    Repos --> DB
     Cleanup --> Repos
-    Browser --> Swagger
+    Repos --> DB
 ```
+
+### Project structure
 
 All backend code lives under `auth-service/src/main/java/com/securebank/auth/`:
 
 - `config/SecurityConfig.java` builds the filter chain (CSRF cookie repository, CORS, security headers) and registers `security/JwtAuthenticationFilter.java`.
 - `api/` holds the REST controllers. Rate-limited endpoints call the `application/RateLimiter` interface, implemented by `infrastructure/ratelimit/FixedWindowRateLimiter.java`. The verification-email resend check runs in `RegistrationService`.
-- `application/` holds the services (`RegistrationService`, `PasskeyRegistrationService`, `LoginService`, `RecoveryService`, `RecoveryCodeService`, `EmailVerificationService`) and `DatabaseCleanupScheduler`.
+- `application/` holds the services (`RegistrationService`, `PasskeyRegistrationService`, `LoginService`, `RecoveryService`, `RecoveryCodeService`, `EmailVerificationService`), `StepUpChallengeStore` and `DatabaseCleanupScheduler`.
 - `infrastructure/` holds the Yubico `RelyingParty` setup (`webauthn/WebAuthnConfig.java`), JWT signing (`jwt/JwtTokenProvider.java`), JPA repositories (`persistence/`) and the two mail senders (`email/SmtpEmailSender.java`, `email/BrevoHttpEmailSender.java`).
 - Migrations are in `auth-service/src/main/resources/db/migration/`. The React client is in `frontend/`.
 
@@ -124,7 +110,7 @@ No screenshots are included yet.
 ### Prerequisites
 
 - Java 21 and the Maven Wrapper (`auth-service/mvnw`)
-- Node.js 20+ and npm
+- Node.js `^20.19.0 || >=22.12.0` and npm. Vite 8 and oxlint 1, as pinned in `frontend/package-lock.json`, require this range.
 - PostgreSQL 17 with a database `securebank` owned by role `securebank_app`. For the integration tests without Docker, also a database `securebank_test`.
 - An SMTP catcher such as [Mailpit](https://mailpit.axllent.org) to capture verification emails
 
@@ -165,12 +151,18 @@ With Docker Compose, set `JWT_SECRET` in your shell or in a `.env` file next to 
 
 ### Deployment configuration
 
-The reference deployment uses a Vercel frontend, a Railway backend and a Neon PostgreSQL database. Set these variables on the backend host:
+The reference deployment uses a Vercel frontend, a Railway backend and a Neon PostgreSQL database. Set the variables below on the backend host.
+
+**Required:** `JWT_SECRET`, the access-token signing key, at least 32 random bytes. The service refuses to start if it is missing or shorter than 32 bytes.
+
+If you upgrade an existing deployment, read the note on the old default `JWT_SECRET` under [Security](#security). Whoever operates that deployment is responsible for setting a new value there.
+
+<details>
+<summary>Database, mail, WebAuthn and token variables</summary>
 
 | Variable | Purpose |
 | --- | --- |
 | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD` | Database connection. Neon needs `sslmode=require` in `DB_NAME`. |
-| `JWT_SECRET` | **Required.** Access-token signing key, at least 32 random bytes. The service will not start without it. |
 | `JWT_ACCESS_TTL_MINUTES` | Optional. Access-token lifetime. Default 15. |
 | `JWT_REFRESH_TTL_MINUTES` | Optional. Refresh-token and refresh-cookie lifetime. Default 15. |
 | `JWT_ISSUER`, `JWT_AUDIENCE` | Optional. Defaults are `securebank-auth-service` and `securebank-app`. |
@@ -181,7 +173,9 @@ The reference deployment uses a Vercel frontend, a Railway backend and a Neon Po
 | `WEBAUTHN_ORIGIN` | Allowed frontend origin, for example `https://your-frontend-domain`. |
 | `MAIL_VERIFICATION_URL_BASE` | Frontend URL for email verification, for example `https://your-frontend-domain/verify-email`. |
 
-See [DEPLOYMENT.md](DEPLOYMENT.md) for the full list. If you upgrade an existing deployment, read the note on the old default `JWT_SECRET` under [Security](#security).
+</details>
+
+See [DEPLOYMENT.md](DEPLOYMENT.md) for the full list.
 
 ## Testing
 
