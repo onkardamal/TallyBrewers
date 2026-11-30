@@ -5,7 +5,7 @@
 - Passwordless credentials registration and biometric login ceremonies via WebAuthn/Passkeys (Yubico WebAuthn library).
 - Stateful rotating refresh sessions mapped to database session tracking (IP, User-Agent, expires_at), combined with short-lived memory-resident JWT access tokens.
 - Account recovery via email token and BCrypt-hashed one-time recovery codes, with dynamic credentials rotation.
-- IP-based rate limiting on all public authentication endpoints.
+- IP-based rate limiting (in-memory, default 10 requests per 60 seconds per endpoint and IP) on the registration, email verification, passkey registration, login, step-up, session refresh, and recovery endpoints. Verification resend is limited per email address. The QR login endpoints (`/login/qr/*`) and `/logout` are not rate limited.
 - Auto-cleaning hourly scheduler to purge expired sessions and email verification tokens.
 - Flyway migrations for schema creation, WebAuthn handle adjustments, and performance indexes.
 - Self-documenting Swagger UI with Springdoc OpenAPI configurations.

@@ -4,6 +4,16 @@ All notable changes to the SecureBank Passwordless Authentication project are do
 
 ---
 
+## [Unreleased] - 2026-11-30
+
+### Changed
+- **`JWT_SECRET` is required**: `application.yml` no longer has a default signing key. The service refuses to start unless `JWT_SECRET` is set to at least 32 bytes. `docker-compose.yml` also requires it. See [DEPLOYMENT.md](DEPLOYMENT.md).
+
+### Documentation
+- Corrected refresh-cookie attributes (`SameSite=None`, `Max-Age` from `JWT_REFRESH_TTL_MINUTES`, default 900 s), refresh-token lifetime, CSRF headers, and rate-limit scope in `API.md`, `SYSTEM_ARCHITECTURE.md`, `DATA_FLOW.md`, `CURRENT_STATE.md`, and `DEPLOYMENT.md`.
+
+---
+
 ## [Phase 4: Production Readiness & Hardening] - 2026-07-19
 
 ### Added

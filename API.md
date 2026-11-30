@@ -17,7 +17,7 @@ Errors return standard HTTP status codes. The response body is serialized as:
 - `200 OK` / `201 Created`: Operation succeeded.
 - `400 Bad Request`: Input validation failed, or WebAuthn signature verification failed, or token was invalid/expired.
 - `401 Unauthorized`: Missing or invalid JWT access token on secure endpoints, or invalid/expired session cookie on refresh.
-- `429 Too Many Requests`: Client IP throttled by the fixed-window rate limiter (60-second window).
+- `429 Too Many Requests`: Request throttled by the in-memory fixed-window rate limiter (default 10 requests per 60-second window, keyed by endpoint and client IP; `/verify-email/resend` is keyed by email address).
 - `500 Internal Server Error`: Generic unhandled backend failure.
 
 ---
@@ -72,7 +72,7 @@ Resends the activation link to the user's inbox, invalidating older links.
     "message": "If the account exists and is unverified, a new verification email has been sent."
   }
   ```
-- **Rate Limiting**: Enforces a 60-second cooldown per IP. Excess requests return `429 Too Many Requests`.
+- **Rate Limiting**: Throttled per email address by the fixed-window rate limiter (default 10 requests per 60-second window). Excess requests return `429 Too Many Requests`.
 
 ---
 
@@ -175,18 +175,19 @@ Verifies the passkey signature, establishes a session, and issues tokens.
   }
   ```
 - **Response Headers**:
-  `Set-Cookie: refresh_token=abc123xyz...; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`
+  `Set-Cookie: refresh_token=abc123xyz...; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=900`
+- **Cookie Lifetime**: `Max-Age` is `JWT_REFRESH_TTL_MINUTES` × 60 seconds (default 15 minutes = `900`). The same value applies to every `refresh_token` cookie below.
 
 ### POST /session/refresh
 Rotates the session. Consumes the cookie and returns a fresh access token and new cookie.
-- **Request Headers**: Requires cookie `refresh_token=...`
+- **Request Headers**: Requires cookie `refresh_token=...` and the `X-XSRF-TOKEN` header echoing the `XSRF-TOKEN` cookie (CSRF protection).
 - **Response**: `200 OK` (payload matches `POST /login/verify` schema)
 - **Response Headers**:
-  `Set-Cookie: refresh_token=new_token_value...; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`
+  `Set-Cookie: refresh_token=new_token_value...; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=900`
 
 ### POST /logout
 Invalidates the current session.
-- **Request Headers**: Requires cookie `refresh_token=...`
+- **Request Headers**: Requires cookie `refresh_token=...` and the `X-XSRF-TOKEN` header echoing the `XSRF-TOKEN` cookie (CSRF protection).
 - **Response**: `200 OK`
   ```json
   {
@@ -194,7 +195,7 @@ Invalidates the current session.
   }
   ```
 - **Response Headers**:
-  `Set-Cookie: refresh_token=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`
+  `Set-Cookie: refresh_token=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0`
 
 ---
 
@@ -254,7 +255,7 @@ Finalizes account recovery, registers the new passkey, revokes old passkeys/code
   }
   ```
 - **Response Headers**:
-  `Set-Cookie: refresh_token=new_recovery_token...; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000`
+  `Set-Cookie: refresh_token=new_recovery_token...; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=900`
 
 ---
 
