@@ -1,130 +1,121 @@
-# SecureBank Passwordless Authentication Service
+# SecureBank: Passwordless Authentication Service
 
-SecureBank is a state-of-the-art passwordless authentication system designed for high-security banking applications. Built using a **clean architecture package design** and **state-free session lifecycle management**, the system leverages the **WebAuthn / Passkey** standard to completely eliminate password-related attack vectors.
+SecureBank is a passwordless sign-in service built on WebAuthn passkeys. It has a Spring Boot API (`auth-service/`) and a React client (`frontend/`). It is a personal engineering project. It has not been independently audited or certified, so do not treat it as a production banking product.
 
----
+This repository is named `TallyBrewers`.
 
-## 1. Document Directory Map
-
-Review the dedicated specifications in this repository for full engineering details:
-- [SYSTEM_ARCHITECTURE.md](file:///c:/TallyBrewers/SYSTEM_ARCHITECTURE.md): Class layout, package boundaries, and component layout.
-- [DATA_FLOW.md](file:///c:/TallyBrewers/DATA_FLOW.md): Mermaid sequence diagrams mapping registration, sign-in, session refresh, and recovery.
-- [API.md](file:///c:/TallyBrewers/API.md): Detailed specifications of payload formats, headers, and status codes.
-- [DATABASE.md](file:///c:/TallyBrewers/DATABASE.md): ERD structure, constraints, index mapping, and cleanup rules.
-- [SECURITY.md](file:///c:/TallyBrewers/SECURITY.md): Threat mitigation model, CSRF/XSRF configs, and encryption layers.
-- [DEPLOYMENT.md](file:///c:/TallyBrewers/DEPLOYMENT.md): Railway, Vercel, and Neon cloud instructions.
-- [CHANGELOG.md](file:///c:/TallyBrewers/CHANGELOG.md): Record of changes and phase accomplishments.
+Live demo (frontend): https://securebank-pink.vercel.app
 
 ---
 
-## 2. Core Functional Features
+## 1. Documentation
 
-- **Passwordless WebAuthn Onboarding**: Complete attestation verification using the Yubico WebAuthn server library.
-- **Biometric WebAuthn Login**: Signed challenge assertion ceremonies via browser biometrics.
-- **State-free Session Lifecycle**: Short-lived (15 min) JWT access tokens combined with stateful rotating refresh tokens in HTTP-only, secure, SameSite=Lax cookies.
-- **One-time Account Recovery**: Account passkey reset using email validation + one of 10 cryptographically random BCrypt-hashed recovery codes, invalidating prior credentials.
-- **Raw Cookie CSRF Protection**: Raw token verification via JS header echoing.
-- **IP-based Rate Limiting**: All authentication endpoints throttled to 1 request per 60 seconds per IP.
-- **Hourly Purge Scheduler**: Automatic background purge of expired sessions and verification tokens.
-- **OpenAPI Swagger UI**: Self-documenting controllers accessible at `/swagger-ui/index.html`.
-- **Hybrid Mail Sender Subsystem**: Dual-mode transactional email delivery:
-  - **SMTP Mode** (Default): Outbound mail sending using standard SMTP servers (Gmail, Mailtrap, local Mailpit).
-  - **HTTP API Mode**: Direct HTTPS requests via Brevo REST API to bypass firewall-level SMTP port blocking on cloud hosting providers (e.g., Railway, Render).
+- [SYSTEM_ARCHITECTURE.md](SYSTEM_ARCHITECTURE.md): class layout, package boundaries, components.
+- [DATA_FLOW.md](DATA_FLOW.md): sequence diagrams for registration, sign-in, session refresh and recovery.
+- [API.md](API.md): request and response formats, headers, status codes.
+- [DATABASE.md](DATABASE.md): schema, constraints, indexes, cleanup rules.
+- [SECURITY.md](SECURITY.md): threat model and the controls the code implements.
+- [DEPLOYMENT.md](DEPLOYMENT.md): Railway, Vercel and Neon setup.
+- [CHANGELOG.md](CHANGELOG.md): change history.
 
 ---
 
-## 3. Local Development Setup
+## 2. What it implements
+
+- **Passkey registration and sign-in** with the Yubico `webauthn-server-core` library (attestation and assertion verification).
+- **Sessions**: JWT access tokens (15 minutes by default) plus a refresh token. The refresh token is stored as a hash in PostgreSQL, replaced on each refresh, and sent in a `refresh_token` cookie that is `HttpOnly`, `Secure` and `SameSite=None`. Its lifetime and the cookie's `Max-Age` both come from `JWT_REFRESH_TTL_MINUTES` (default 15 minutes).
+- **CSRF protection**: Spring Security's cookie token (`XSRF-TOKEN`), which the client echoes in the `X-XSRF-TOKEN` header.
+- **Account recovery**: email verification plus one of 10 one-time recovery codes, stored as BCrypt hashes.
+- **QR sign-in from another device** (`QrLoginController`).
+- **Rate limiting**: fixed window, keyed by endpoint and client IP. The default is 10 requests per 60 seconds per key, set in `SecureBankProperties` (`securebank.rate-limit`). It covers registration, email verification and resend, login (start, verify, step-up), session refresh, passkey registration and recovery. The QR sign-in endpoints (`/login/qr/*`) are not rate-limited.
+- **Housekeeping**: an hourly scheduled job removes expired sessions and verification tokens.
+- **Email delivery**: SMTP by default, or the Brevo HTTP API (`SECUREBANK_MAIL_PROVIDER=brevo-http`) where SMTP ports are blocked.
+- **API docs**: Swagger UI at `/swagger-ui/index.html` when the backend is running.
+- **Schema migrations** with Flyway (`V1` to `V4`).
+
+Stack: Java 21, Spring Boot 3.5, Spring Security, PostgreSQL, Flyway, React 19, TypeScript, Vite, Tailwind CSS.
+
+---
+
+## 3. Local development
 
 ### Prerequisites
-- **Java 21+** and the Maven Wrapper (`auth-service/mvnw`)
-- **Node.js 20+** and npm (for React)
-- **PostgreSQL 17** running locally with:
-  - database `securebank` owned by role `securebank_app`
-  - database `securebank_test` (for JUnit integration tests)
-- **Mailpit SMTP Catcher** (`winget install axllent.mailpit` or run locally) for email link capture.
+- Java 21 and the Maven Wrapper (`auth-service/mvnw`)
+- Node.js 20+ and npm
+- PostgreSQL 17 with a database `securebank` owned by role `securebank_app`. For the integration tests without Docker, also a database `securebank_test`.
+- An SMTP catcher such as [Mailpit](https://mailpit.axllent.org) to capture verification emails
 
-### Step 1: Configuration (.env)
-1. Copy `auth-service/.env.example` to `auth-service/.env`:
-   ```bash
-   cp auth-service/.env.example auth-service/.env
-   ```
-2. Fill in the database credentials, SMTP hosts, and JWT secrets in `auth-service/.env`.
+### Configure
+1. Copy `auth-service/.env.example` to `auth-service/.env`.
+2. Fill in the database credentials and SMTP settings.
+3. Set `JWT_SECRET` to a random value of at least 32 bytes, for example the output of `openssl rand -hex 32`. The service refuses to start if it is missing or shorter than 32 bytes. Do not reuse a value that appears anywhere in this repository's history.
 
-### Step 2: Start Services
+### Run
+Each service keeps running in the foreground, so use three terminals, each starting at the repository root.
 
-1. **Start SMTP Catcher**:
-   ```bash
-   mailpit
-   ```
-   Web UI: http://localhost:8025
+Terminal 1, SMTP catcher (UI at http://localhost:8025):
+```bash
+mailpit
+```
 
-2. **Start Backend Service**:
-   ```bash
-   cd auth-service
-   # Ensure environment variables from .env are loaded, then run:
-   ./mvnw spring-boot:run
-   ```
-   API Root: http://localhost:8080
-   Swagger UI: http://localhost:8080/swagger-ui/index.html
+Terminal 2, backend (http://localhost:8080), with the variables from `.env` exported in this shell:
+```bash
+cd auth-service
+./mvnw spring-boot:run
+```
 
-3. **Start Frontend Client**:
-   ```bash
-   cd frontend
-   npm install
-   npm run dev
-   ```
-   SPA: http://localhost:5173
+Terminal 3, frontend (http://localhost:5173):
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+The backend reads its settings from environment variables, not from the `.env` file directly. On Windows, `auth-service/run-app.ps1` loads `.env` into the process and starts the backend. On macOS or Linux, export the variables first, for example `set -a; . ./.env; set +a`.
+
+With Docker Compose, set `JWT_SECRET` in your shell or in a `.env` file next to `docker-compose.yml` before running `docker compose up`. Compose stops with an error if it is not set.
 
 ---
 
-## 4. Run Test Suite
+## 4. Tests
 
-### Prerequisites
-- **PostgreSQL 17** running locally (or in Docker) with a dedicated database called `securebank_test`.
-- The local tests connect using the default credential values of `securebank_app` / `your_local_postgres_password` (customizable via `TEST_DB_PASSWORD` or `TEST_DB_USERNAME`).
-
-### Run Instructions
-To execute the backend test suite:
 ```bash
 cd auth-service
 ./mvnw test
 ```
 
-### Expected Startup Behavior
-1. **Docker Container Launch**: The test suite uses **Testcontainers** to orchestrate PostgreSQL automatically if Docker is active. If Docker is not available, it automatically falls back to your local Windows PostgreSQL instance.
-2. **Flyway Migrations**: Flyway runs automatically on startup against this container, executing all migrations (`V1` through `V4`) to prepare the database schema.
-3. **GreenMail**: An in-process GreenMail server is started locally for SMTP assertions.
-4. **Clean State**: Before each test method, the tables are automatically truncated, ensuring completely reproducible, isolated test runs.
-5. **Port mapping**: The dynamic PostgreSQL container maps its port randomly, ensuring no port conflicts with any locally running PostgreSQL instance.
+- Unit tests (`TokenAndRecoveryCodeCryptoTest`, `JwtTokenProviderSecretTest`) need no database.
+- Integration tests start PostgreSQL through Testcontainers when Docker is available. Otherwise they fall back to a local `securebank_test` database (see `AbstractIntegrationTest`), using `TEST_DB_USERNAME` and `TEST_DB_PASSWORD`. They truncate every table before each test, so never point them at a database you care about.
+- The integration tests run Flyway migrations, use an in-process GreenMail SMTP server, and drive the registration, passkey, login and recovery flows with a software WebAuthn authenticator. The test profile supplies its own JWT secret.
 
 ---
 
-## 5. Production Cloud Deployment Config
+## 5. Deployment configuration
 
-To connect your **Vercel React Frontend**, **Railway Spring Boot Backend**, and **Neon PostgreSQL Database**, configure the following environment variables on Railway:
+The reference deployment uses a Vercel frontend, a Railway backend and a Neon PostgreSQL database. Set these variables on the backend host:
 
-| Environment Variable | Description | Recommended Value |
-| --- | --- | --- |
-| **DB_HOST** | Neon DB host domain | `your_neon_db_host` |
-| **DB_PORT** | Database connection port | `5432` |
-| **DB_NAME** | Database schema query string | `neondb?sslmode=require` |
-| **DB_USERNAME** | Database username | `your_neon_db_username` |
-| **DB_PASSWORD** | Neon database user password | `your_neon_db_password` |
-| **SECUREBANK_MAIL_PROVIDER** | Toggle email mode (SMTP or REST) | `brevo-http` |
-| **BREVO_API_KEY** | Brevo v3 REST API Key | `your_brevo_api_key` |
-| **MAIL_FROM** | Verified Brevo sender address | `your_verified_sender_email` |
-| **WEBAUTHN_RP_ID** | Passkey Relying Party Domain ID | `your_vercel_frontend_domain` |
-| **WEBAUTHN_RP_NAME** | App Display Name for Passkeys | `SecureBank` |
-| **WEBAUTHN_ORIGIN** | Allowed Frontend CORS Domain | `https://your_vercel_frontend_domain` |
-| **MAIL_VERIFICATION_URL_BASE** | Frontend email validation path | `https://your_vercel_frontend_domain/verify-email` |
+| Variable | Purpose |
+| --- | --- |
+| `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD` | Database connection. Neon needs `sslmode=require` in `DB_NAME`. |
+| `JWT_SECRET` | **Required.** Access-token signing key, at least 32 random bytes. The service will not start without it. |
+| `JWT_ACCESS_TTL_MINUTES` | Optional. Access-token lifetime. Default 15. |
+| `JWT_REFRESH_TTL_MINUTES` | Optional. Refresh-token and refresh-cookie lifetime. Default 15. |
+| `JWT_ISSUER`, `JWT_AUDIENCE` | Optional. Defaults are `securebank-auth-service` and `securebank-app`. |
+| `SECUREBANK_MAIL_PROVIDER` | `smtp` (default) or `brevo-http`. |
+| `BREVO_API_KEY`, `MAIL_FROM` | Brevo key and a verified sender address. |
+| `WEBAUTHN_RP_ID` | Frontend domain used as the passkey relying-party ID. |
+| `WEBAUTHN_RP_NAME` | Display name shown in passkey prompts. |
+| `WEBAUTHN_ORIGIN` | Allowed frontend origin, for example `https://your-frontend-domain`. |
+| `MAIL_VERIFICATION_URL_BASE` | Frontend URL for email verification, for example `https://your-frontend-domain/verify-email`. |
+
+See [DEPLOYMENT.md](DEPLOYMENT.md) for the full list.
+
+**Upgrading an existing deployment:** earlier versions of `application.yml` contained a default `JWT_SECRET` value, which is public in this repository's history. If any deployment ever ran without its own `JWT_SECRET`, set a new random value there. Changing the key invalidates existing access tokens.
 
 ---
 
-## 6. Deployed Environment Reference
+## 6. Known limitations
 
-The production environment is live and accessible at the following public endpoints:
-
-* **Frontend Client (Vercel)**: [https://securebank-pink.vercel.app](https://securebank-pink.vercel.app)
-* **Backend REST API (Railway)**: [https://tallybrewers-production.up.railway.app](https://tallybrewers-production.up.railway.app)
-* **Database (Neon)**: Host `ep-plain-heart-axgkivhw.c-4.us-east-2.aws.neon.tech` (schema: `neondb`)
-
+- `API.md` and `SYSTEM_ARCHITECTURE.md` still describe `SameSite=Lax` and a 30-day refresh token. The code uses `SameSite=None` and a refresh lifetime set by `JWT_REFRESH_TTL_MINUTES` (default 15 minutes). [SECURITY.md](SECURITY.md) has been corrected.
+- `logging.level.com.securebank.auth` defaults to `DEBUG` in `application.yml`.
+- No external security review has been done.

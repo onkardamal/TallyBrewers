@@ -8,11 +8,18 @@ import com.auth0.jwt.interfaces.DecodedJWT;
 import com.securebank.auth.config.SecureBankProperties;
 import org.springframework.stereotype.Component;
 
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
 @Component
 public class JwtTokenProvider {
+
+    /**
+     * Minimum HMAC-SHA256 key length. RFC 7518 section 3.2 requires a key of at least
+     * the hash output size (256 bits = 32 bytes) for HS256.
+     */
+    static final int MIN_SECRET_BYTES = 32;
 
     private final SecureBankProperties properties;
     private final Algorithm algorithm;
@@ -21,14 +28,35 @@ public class JwtTokenProvider {
     public JwtTokenProvider(SecureBankProperties properties) {
         this.properties = properties;
         String secret = properties.getJwt().getSecret();
-        if (secret == null || secret.isBlank()) {
-            throw new IllegalArgumentException("JWT Secret key cannot be null or empty.");
-        }
+        validateSecret(secret);
         this.algorithm = Algorithm.HMAC256(secret);
         this.verifier = JWT.require(algorithm)
                 .withIssuer(properties.getJwt().getIssuer())
                 .withAudience(properties.getJwt().getAudience())
                 .build();
+    }
+
+    /**
+     * Fail fast on a missing or weak signing key, so the service never starts with a key
+     * that is empty, too short, or an unresolved "${...}" placeholder left by property binding.
+     * The secret value itself is never included in the exception message.
+     */
+    static void validateSecret(String secret) {
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException(
+                    "JWT secret is not configured. Set the JWT_SECRET environment variable "
+                            + "to at least " + MIN_SECRET_BYTES + " random bytes.");
+        }
+        if (secret.startsWith("${")) {
+            throw new IllegalStateException(
+                    "JWT secret is an unresolved placeholder. Set the JWT_SECRET environment variable.");
+        }
+        int length = secret.getBytes(StandardCharsets.UTF_8).length;
+        if (length < MIN_SECRET_BYTES) {
+            throw new IllegalStateException(
+                    "JWT secret is too short (" + length + " bytes). It must be at least "
+                            + MIN_SECRET_BYTES + " bytes.");
+        }
     }
 
     /**
